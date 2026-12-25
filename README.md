@@ -1,2 +1,2 @@
-# sri-sidhi-vinayaka-finance_bharath
+# sri-sidhi-vinayaka-finance
 Finance Management System
