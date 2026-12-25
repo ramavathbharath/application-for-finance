@@ -52,7 +52,6 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-4 py-10">
       <div className="w-full max-w-md rounded-3xl border border-slate-700/70 bg-slate-900/95 p-8 shadow-2xl">
-
         <div className="mb-8 text-center">
           <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 shadow-lg shadow-amber-500/20">
             <Wallet className="h-10 w-10 text-slate-950" />
@@ -138,7 +137,7 @@ export default function LoginPage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-slate-600">
-          © {new Date().getFullYear()} SRI SIDHI VINAYAKA FINANCE
+          © 2026 SRI SIDHI VINAYAKA FINANCE
         </p>
       </div>
     </main>
