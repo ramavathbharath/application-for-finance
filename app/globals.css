@@ -1,7 +1,8 @@
+
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  --background: #f8fafc;
   --foreground: #171717;
 }
 
@@ -12,15 +13,38 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  min-height: 100%;
 }
 
 body {
-  background: var(--background);
+  min-height: 100vh;
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+
+  /* Application background image */
+  background-color: #f8fafc;
+  background-image:
+    linear-gradient(
+      rgba(255, 255, 255, 0.58),
+      rgba(255, 255, 255, 0.58)
+    ),
+    url("/app-background.webp");
+
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
 }
+
+/* Allow the background image to show through page containers */
+main.min-h-screen.bg-slate-100,
+main.min-h-screen.bg-slate-50,
+div.min-h-screen.bg-slate-50,
+div.min-h-screen.bg-slate-100,
+div.min-h-screen.bg-gray-50 {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Keep cards and content readable */

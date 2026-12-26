@@ -3,7 +3,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LockKeyhole, Phone, Wallet, ShieldCheck } from "lucide-react";
+import Image from "next/image";
+import { LockKeyhole, Phone, ShieldCheck } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -52,9 +53,18 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-4 py-10">
       <div className="w-full max-w-md rounded-3xl border border-slate-700/70 bg-slate-900/95 p-8 shadow-2xl">
+
+        {/* Company Logo and Branding */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 shadow-lg shadow-amber-500/20">
-            <Wallet className="h-10 w-10 text-slate-950" />
+          <div className="mx-auto mb-5 flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl border border-amber-500/30 bg-white p-2 shadow-lg shadow-amber-500/20">
+            <Image
+              src="/logo-v2.png"
+              alt="Sri Sidhi Vinayaka Finance Logo"
+              width={112}
+              height={112}
+              priority
+              className="h-full w-full object-contain"
+            />
           </div>
 
           <h1 className="text-2xl font-extrabold tracking-wide text-white sm:text-3xl">
@@ -70,11 +80,13 @@ export default function LoginPage() {
           <p className="mt-4 text-sm text-slate-400">
             Finance Management System
           </p>
+
           <p className="mt-1 text-xs text-slate-500">
             Sign in to manage your finance operations
           </p>
         </div>
 
+        {/* Login Form */}
         <form onSubmit={handleLogin} className="space-y-5">
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-200">
@@ -131,6 +143,7 @@ export default function LoginPage() {
           </button>
         </form>
 
+        {/* Security Footer */}
         <div className="mt-8 flex items-center justify-center gap-2 border-t border-slate-800 pt-5 text-xs text-slate-500">
           <ShieldCheck className="h-4 w-4 text-emerald-500" />
           Secure access for authorized users only

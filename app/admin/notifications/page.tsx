@@ -13,6 +13,7 @@ import {
   Phone,
   CalendarDays,
   AlertCircle,
+  Ban,
 } from "lucide-react";
 
 interface Notification {
@@ -40,6 +41,7 @@ interface Summary {
   sent: number;
   failed: number;
   test_only: number;
+  cancelled: number;
 }
 
 const emptySummary: Summary = {
@@ -48,6 +50,7 @@ const emptySummary: Summary = {
   sent: 0,
   failed: 0,
   test_only: 0,
+  cancelled: 0,
 };
 
 function formatDate(value: string | null) {
@@ -69,6 +72,8 @@ function statusStyle(status: string) {
       return "bg-red-100 text-red-700";
     case "TEST_ONLY":
       return "bg-gray-100 text-gray-700";
+    case "CANCELLED":
+      return "bg-slate-200 text-slate-700";
     default:
       return "bg-blue-100 text-blue-700";
   }
@@ -101,7 +106,10 @@ export default function NotificationsPage() {
       }
 
       setNotifications(data.notifications || []);
-      setSummary(data.summary || emptySummary);
+      setSummary({
+        ...emptySummary,
+        ...(data.summary || {}),
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -122,10 +130,10 @@ export default function NotificationsPage() {
       const searchText = search.toLowerCase();
 
       const matchesSearch =
-        notification.borrower_name
+        (notification.borrower_name || "")
           .toLowerCase()
           .includes(searchText) ||
-        notification.borrower_phone.includes(searchText);
+        (notification.borrower_phone || "").includes(searchText);
 
       const matchesStatus =
         statusFilter === "ALL" ||
@@ -149,20 +157,18 @@ export default function NotificationsPage() {
 
         {/* Header */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-blue-100 p-3">
-                <Bell className="h-7 w-7 text-blue-700" />
-              </div>
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-blue-100 p-3">
+              <Bell className="h-7 w-7 text-blue-700" />
+            </div>
 
-              <div>
-                <h1 className="text-2xl font-bold text-slate-900">
-                  Notification Queue
-                </h1>
-                <p className="text-sm text-slate-500">
-                  Monitor borrower payment reminders
-                </p>
-              </div>
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">
+                Notification Queue
+              </h1>
+              <p className="text-sm text-slate-500">
+                Monitor borrower payment reminders
+              </p>
             </div>
           </div>
 
@@ -194,7 +200,7 @@ export default function NotificationsPage() {
         </div>
 
         {/* Summary cards */}
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
           <SummaryCard
             title="Total"
             value={summary.total}
@@ -227,6 +233,13 @@ export default function NotificationsPage() {
             title="Test Only"
             value={summary.test_only}
             icon={<AlertCircle className="h-5 w-5" />}
+            color="gray"
+          />
+
+          <SummaryCard
+            title="Cancelled"
+            value={summary.cancelled}
+            icon={<Ban className="h-5 w-5" />}
             color="gray"
           />
         </div>
@@ -267,6 +280,7 @@ export default function NotificationsPage() {
                 <option value="SENT">Sent</option>
                 <option value="FAILED">Failed</option>
                 <option value="TEST_ONLY">Test Only</option>
+                <option value="CANCELLED">Cancelled</option>
               </select>
             </div>
 

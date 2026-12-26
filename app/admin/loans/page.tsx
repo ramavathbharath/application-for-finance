@@ -3,6 +3,13 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  FileText,
+  List,
+  LayoutDashboard,
+  IndianRupee,
+  PlusCircle,
+} from "lucide-react";
 
 type Borrower = {
   id: string;
@@ -37,7 +44,6 @@ export default function LoansPage() {
     start_date: "",
   });
 
-  // Set today's date after the component mounts.
   useEffect(() => {
     setForm((prev) => ({
       ...prev,
@@ -45,7 +51,6 @@ export default function LoansPage() {
     }));
   }, []);
 
-  // Load borrowers.
   useEffect(() => {
     async function loadBorrowers() {
       try {
@@ -181,7 +186,6 @@ export default function LoansPage() {
         installment_count: "30",
         start_date: getLocalDate(),
       });
-
     } catch (err) {
       setError(
         err instanceof Error
@@ -197,34 +201,51 @@ export default function LoansPage() {
     <main className="min-h-screen bg-slate-100 p-4 md:p-8">
       <div className="mx-auto max-w-4xl">
 
-        <div className="mb-6 flex items-center justify-between">
+        {/* HEADER */}
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-3xl font-bold text-slate-900">
               Loan Management
             </h1>
 
             <p className="mt-1 text-slate-600">
-              Register a new loan and generate its repayment schedule.
+              Register a new loan and manage existing loans.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => router.push("/admin/dashboard")}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Dashboard
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => router.push("/admin/dashboard")}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <LayoutDashboard size={16} />
+              Dashboard
+            </button>
+
+            <button
+              type="button"
+              onClick={() => router.push("/admin/loans/list")}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800"
+            >
+              <List size={16} />
+              View All Loans
+            </button>
+          </div>
         </div>
 
+        {/* LOAN FORM */}
         <form
           onSubmit={handleSubmit}
           className="space-y-6 rounded-2xl bg-white p-6 shadow-sm md:p-8"
         >
           <div>
-            <h2 className="text-xl font-semibold text-slate-900">
-              Borrower Details
-            </h2>
+            <div className="flex items-center gap-2">
+              <FileText className="text-blue-700" size={21} />
+              <h2 className="text-xl font-semibold text-slate-900">
+                Borrower Details
+              </h2>
+            </div>
 
             <label className="mt-4 block text-sm font-medium text-slate-700">
               Select Borrower
@@ -366,10 +387,14 @@ export default function LoansPage() {
             </div>
           </div>
 
+          {/* LOAN CALCULATION */}
           <div className="rounded-xl bg-slate-50 p-5">
-            <h3 className="font-semibold text-slate-900">
-              Loan Calculation
-            </h3>
+            <div className="flex items-center gap-2">
+              <IndianRupee size={19} className="text-blue-700" />
+              <h3 className="font-semibold text-slate-900">
+                Loan Calculation
+              </h3>
+            </div>
 
             <div className="mt-4 space-y-3 text-sm">
               <div className="flex justify-between">
@@ -433,8 +458,9 @@ export default function LoansPage() {
               borrowers.length === 0 ||
               !form.start_date
             }
-            className="w-full rounded-lg bg-blue-700 px-5 py-3 font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 py-3 font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
+            <PlusCircle size={18} />
             {saving ? "Creating Loan..." : "Create Loan"}
           </button>
         </form>

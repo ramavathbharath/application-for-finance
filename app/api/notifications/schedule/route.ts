@@ -1,7 +1,14 @@
 
 import { NextResponse } from "next/server";
-import { sql } from "@/lib/db";
+import { neon } from "@neondatabase/serverless";
+import { Pool } from "@neondatabase/serverless";
 import { getCurrentUser } from "@/lib/auth";
+
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL is missing");
+}
+
+const sql = neon(process.env.DATABASE_URL);
 
 async function authorizeAdmin() {
   const user = await getCurrentUser();
@@ -127,7 +134,7 @@ export async function GET() {
 
     const reminders = rows.map((row: any) => {
       const remainingAmount =
-        Number(row.amount_due) - Number(row.amount_paid);
+        Number(row.amount_due) - Number(row.amount_paid ?? 0);
 
       return {
         borrower_id: row.borrower_id,
@@ -169,6 +176,9 @@ export async function GET() {
 // POST: Save eligible reminders as PENDING.
 // This endpoint never sends SMS, WhatsApp messages, or calls.
 export async function POST() {
+  let pool: Pool | null = null;
+  let client: any = null;
+
   try {
     const auth = await authorizeAdmin();
 
@@ -179,106 +189,320 @@ export async function POST() {
       );
     }
 
-    const rows = await getEligibleReminders();
+    // Fetch candidate IDs only.
+    // All reminder details are re-read after acquiring transaction locks.
+    const candidates = await sql`
+      WITH local_date AS (
+        SELECT
+          (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      )
+      SELECT
+        l.id AS loan_id,
+        i.id AS installment_id
+      FROM installments i
+      INNER JOIN loans l ON l.id = i.loan_id
+      CROSS JOIN local_date d
+      WHERE
+        l.status = 'ACTIVE'
+        AND i.amount_due > COALESCE(i.amount_paid, 0)
+        AND (
+          i.due_date::date = d.today + 1
+          OR i.due_date::date = d.today
+          OR i.due_date::date < d.today
+        )
+      ORDER BY i.due_date ASC, i.id ASC
+    `;
 
     let created = 0;
     let skippedNoConsent = 0;
     let skippedDuplicatesOrChangedData = 0;
 
-    for (const row of rows as any[]) {
-      const remainingAmount =
-        Number(row.amount_due) - Number(row.amount_paid);
+    if (candidates.length === 0) {
+      return NextResponse.json({
+        success: true,
+        mode: "SCHEDULE_ONLY",
+        message: "No eligible instalments were found.",
+        summary: {
+          eligible_installments: 0,
+          created_notifications: 0,
+          skipped_no_consent: 0,
+          skipped_duplicates_or_changed_data: 0,
+        },
+      });
+    }
 
-      if (remainingAmount <= 0) continue;
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 1,
+    });
 
-      const message = createMessage(row, remainingAmount);
+    client = await pool.connect();
 
-      const channels = [
-        { name: "SMS", consent: row.sms_consent === true },
-        { name: "WHATSAPP", consent: row.whatsapp_consent === true },
-        { name: "VOICE_CALL", consent: row.voice_call_consent === true },
-      ];
+    for (const candidate of candidates as any[]) {
+      await client.query("BEGIN");
 
-      const allowedChannels = channels.filter(
-        (channel) => channel.consent
-      );
+      let transactionStarted = true;
 
-      skippedNoConsent += channels.filter(
-        (channel) => !channel.consent
-      ).length;
+      try {
+        // 1. Lock the loan first.
+        // This is the same first lock used by loan edits and payment edits.
+        const loanResult = await client.query(
+          `
+            SELECT id, borrower_id, status
+            FROM loans
+            WHERE id = $1
+            FOR UPDATE
+          `,
+          [candidate.loan_id]
+        );
 
-      for (const channel of allowedChannels) {
-        const reminderDate =
-          row.reminder_type === "OVERDUE"
-            ? row.today_date
-            : row.due_date;
+        const loan = loanResult.rows[0];
 
-        const deduplicationKey =
-          `${row.installment_id}:${channel.name}:${row.reminder_type}:${reminderDate}`;
-
-        // Recheck current consent, loan status, and unpaid balance
-        // inside the INSERT query before saving the notification.
-        const result = await sql`
-          INSERT INTO notifications (
-            borrower_id,
-            installment_id,
-            channel,
-            message,
-            status,
-            reminder_type,
-            deduplication_key,
-            scheduled_at,
-            attempt_count,
-            created_at,
-            updated_at
-          )
-          SELECT
-            b.id,
-            i.id,
-            ${channel.name},
-            ${message},
-            'PENDING',
-            ${row.reminder_type},
-            ${deduplicationKey},
-            ${row.scheduled_at},
-            0,
-            NOW(),
-            NOW()
-          FROM borrowers b
-          INNER JOIN loans l ON l.borrower_id = b.id
-          INNER JOIN installments i ON i.loan_id = l.id
-          WHERE
-            b.id = ${row.borrower_id}
-            AND l.id = ${row.loan_id}
-            AND i.id = ${row.installment_id}
-            AND l.status = 'ACTIVE'
-            AND i.amount_due > COALESCE(i.amount_paid, 0)
-            AND (
-              (${channel.name} = 'SMS' AND b.sms_consent = TRUE)
-              OR
-              (${channel.name} = 'WHATSAPP' AND b.whatsapp_consent = TRUE)
-              OR
-              (${channel.name} = 'VOICE_CALL' AND b.voice_call_consent = TRUE)
-            )
-            AND (
-              i.due_date::date =
-                (NOW() AT TIME ZONE 'Asia/Kolkata')::date + 1
-              OR i.due_date::date =
-                (NOW() AT TIME ZONE 'Asia/Kolkata')::date
-              OR i.due_date::date <
-                (NOW() AT TIME ZONE 'Asia/Kolkata')::date
-            )
-          ON CONFLICT (deduplication_key)
-          WHERE deduplication_key IS NOT NULL
-          DO NOTHING
-          RETURNING id
-        `;
-
-        if (result.length > 0) {
-          created++;
-        } else {
+        if (!loan || loan.status !== "ACTIVE") {
+          await client.query("COMMIT");
+          transactionStarted = false;
           skippedDuplicatesOrChangedData++;
+          continue;
         }
+
+        // 2. Lock the borrower before the instalment.
+        // This prevents borrower details and consent from changing
+        // while the notification is being created.
+        const borrowerResult = await client.query(
+          `
+            SELECT id
+            FROM borrowers
+            WHERE id = $1
+            FOR SHARE
+          `,
+          [loan.borrower_id]
+        );
+
+        if (borrowerResult.rows.length === 0) {
+          await client.query("COMMIT");
+          transactionStarted = false;
+          skippedDuplicatesOrChangedData++;
+          continue;
+        }
+
+        // 3. Lock the specific instalment.
+        const installmentResult = await client.query(
+          `
+            SELECT
+              id,
+              loan_id,
+              installment_number,
+              due_date::date::text AS due_date,
+              amount_due,
+              amount_paid
+            FROM installments
+            WHERE id = $1
+              AND loan_id = $2
+            FOR UPDATE
+          `,
+          [candidate.installment_id, candidate.loan_id]
+        );
+
+        const installment = installmentResult.rows[0];
+
+        if (!installment) {
+          await client.query("COMMIT");
+          transactionStarted = false;
+          skippedDuplicatesOrChangedData++;
+          continue;
+        }
+
+        // 4. Re-read the latest borrower details, consent,
+        // due-date eligibility and scheduling time.
+        const freshResult = await client.query(
+          `
+            WITH local_date AS (
+              SELECT
+                (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today,
+                (NOW() AT TIME ZONE 'Asia/Kolkata')::time AS local_time
+            )
+            SELECT
+              b.id AS borrower_id,
+              b.name AS borrower_name,
+              b.phone AS borrower_phone,
+              b.sms_consent,
+              b.whatsapp_consent,
+              b.voice_call_consent,
+              l.id AS loan_id,
+              l.status AS loan_status,
+              i.id AS installment_id,
+              i.installment_number,
+              i.due_date::date::text AS due_date,
+              i.amount_due,
+              i.amount_paid,
+              d.today::text AS today_date,
+
+              CASE
+                WHEN i.due_date::date = d.today + 1
+                  THEN 'ONE_DAY_BEFORE'
+                WHEN i.due_date::date = d.today
+                  THEN 'DUE_TODAY'
+                WHEN i.due_date::date < d.today
+                  THEN 'OVERDUE'
+              END AS reminder_type,
+
+              CASE
+                WHEN i.due_date::date = d.today + 1
+                  THEN ((d.today + 1)::timestamp + TIME '09:00')
+                       AT TIME ZONE 'Asia/Kolkata'
+                WHEN d.local_time < TIME '09:00'
+                  THEN (d.today::timestamp + TIME '09:00')
+                       AT TIME ZONE 'Asia/Kolkata'
+                WHEN d.local_time >= TIME '20:00'
+                  THEN ((d.today + 1)::timestamp + TIME '09:00')
+                       AT TIME ZONE 'Asia/Kolkata'
+                ELSE NOW() + INTERVAL '1 minute'
+              END AS scheduled_at
+
+            FROM borrowers b
+            INNER JOIN loans l ON l.borrower_id = b.id
+            INNER JOIN installments i ON i.loan_id = l.id
+            CROSS JOIN local_date d
+
+            WHERE
+              b.id = $1
+              AND l.id = $2
+              AND i.id = $3
+              AND l.status = 'ACTIVE'
+              AND i.amount_due > COALESCE(i.amount_paid, 0)
+              AND (
+                i.due_date::date = d.today + 1
+                OR i.due_date::date = d.today
+                OR i.due_date::date < d.today
+              )
+          `,
+          [loan.borrower_id, candidate.loan_id, candidate.installment_id]
+        );
+
+        const row = freshResult.rows[0];
+
+        if (!row) {
+          await client.query("COMMIT");
+          transactionStarted = false;
+          skippedDuplicatesOrChangedData++;
+          continue;
+        }
+
+        const remainingAmount =
+          Number(row.amount_due) - Number(row.amount_paid ?? 0);
+
+        if (!Number.isFinite(remainingAmount) || remainingAmount <= 0) {
+          await client.query("COMMIT");
+          transactionStarted = false;
+          skippedDuplicatesOrChangedData++;
+          continue;
+        }
+
+        // The message and snapshots are both created from this
+        // freshly locked and re-read data.
+        const message = createMessage(row, remainingAmount);
+
+        const channels = [
+          { name: "SMS", consent: row.sms_consent === true },
+          { name: "WHATSAPP", consent: row.whatsapp_consent === true },
+          { name: "VOICE_CALL", consent: row.voice_call_consent === true },
+        ];
+
+        const allowedChannels = channels.filter(
+          (channel) => channel.consent
+        );
+
+        skippedNoConsent += channels.filter(
+          (channel) => !channel.consent
+        ).length;
+
+        for (const channel of allowedChannels) {
+          const reminderDate =
+            row.reminder_type === "OVERDUE"
+              ? row.today_date
+              : row.due_date;
+
+          const deduplicationKey =
+            `${row.installment_id}:${channel.name}:${row.reminder_type}:${reminderDate}`;
+
+          const insertResult = await client.query(
+            `
+              INSERT INTO notifications (
+                borrower_id,
+                installment_id,
+                borrower_name_snapshot,
+                borrower_phone_snapshot,
+                installment_number_snapshot,
+                due_date_snapshot,
+                channel,
+                message,
+                status,
+                reminder_type,
+                deduplication_key,
+                scheduled_at,
+                attempt_count,
+                created_at,
+                updated_at
+              )
+              VALUES (
+                $1,
+                $2,
+                $3,
+                $4,
+                $5,
+                $6,
+                $7,
+                $8,
+                'PENDING',
+                $9,
+                $10,
+                $11,
+                0,
+                NOW(),
+                NOW()
+              )
+              ON CONFLICT (deduplication_key)
+              WHERE deduplication_key IS NOT NULL
+              DO NOTHING
+              RETURNING id
+            `,
+            [
+              row.borrower_id,
+              row.installment_id,
+              row.borrower_name,
+              row.borrower_phone,
+              row.installment_number,
+              row.due_date,
+              channel.name,
+              message,
+              row.reminder_type,
+              deduplicationKey,
+              row.scheduled_at,
+            ]
+          );
+
+          if (insertResult.rows.length > 0) {
+            created++;
+          } else {
+            skippedDuplicatesOrChangedData++;
+          }
+        }
+
+        await client.query("COMMIT");
+        transactionStarted = false;
+      } catch (error) {
+        if (transactionStarted) {
+          try {
+            await client.query("ROLLBACK");
+          } catch (rollbackError) {
+            console.error(
+              "Reminder transaction rollback error:",
+              rollbackError
+            );
+          }
+        }
+
+        throw error;
       }
     }
 
@@ -288,7 +512,7 @@ export async function POST() {
       message:
         "Reminder records processed. No messages or calls were sent.",
       summary: {
-        eligible_installments: rows.length,
+        eligible_installments: candidates.length,
         created_notifications: created,
         skipped_no_consent: skippedNoConsent,
         skipped_duplicates_or_changed_data:
@@ -305,5 +529,13 @@ export async function POST() {
       },
       { status: 500 }
     );
+  } finally {
+    if (client) {
+      client.release();
+    }
+
+    if (pool) {
+      await pool.end();
+    }
   }
 }

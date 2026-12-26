@@ -61,17 +61,13 @@ export default function PaymentHistoryPage() {
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        throw new Error(
-          data.message || "Unable to load payment history."
-        );
+        throw new Error(data.message || "Unable to load payment history.");
       }
 
       setPayments(data.payments || []);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong."
+        err instanceof Error ? err.message : "Something went wrong."
       );
     } finally {
       setLoading(false);
@@ -139,12 +135,15 @@ export default function PaymentHistoryPage() {
       )
       .join("");
 
+    const logoUrl = `${window.location.origin}/logo-v2.png`;
+
     receiptWindow.document.write(`
       <!DOCTYPE html>
       <html>
       <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
         <title>${escapeHtml(COMPANY_NAME)} - Receipt ${escapeHtml(
           payment.receipt_number
         )}</title>
@@ -168,6 +167,19 @@ export default function PaymentHistoryPage() {
             padding: 32px;
           }
 
+          .company-header {
+            text-align: center;
+            margin-bottom: 18px;
+          }
+
+          .company-logo {
+            display: block;
+            width: 115px;
+            height: 115px;
+            object-fit: contain;
+            margin: 0 auto 12px;
+          }
+
           .company-name {
             text-align: center;
             font-size: 25px;
@@ -189,10 +201,6 @@ export default function PaymentHistoryPage() {
             font-size: 20px;
             margin: 0 0 8px;
             color: #1e293b;
-          }
-
-          .center {
-            text-align: center;
           }
 
           .line {
@@ -265,13 +273,21 @@ export default function PaymentHistoryPage() {
       <body>
         <div class="receipt">
 
-          <div class="company-name">
-            ${escapeHtml(COMPANY_NAME)}
-          </div>
+          <div class="company-header">
+            <img
+              src="${escapeHtml(logoUrl)}"
+              alt="${escapeHtml(COMPANY_NAME)} Logo"
+              class="company-logo"
+            />
 
-          <p class="company-subtitle">
-            Finance Management System
-          </p>
+            <div class="company-name">
+              ${escapeHtml(COMPANY_NAME)}
+            </div>
+
+            <p class="company-subtitle">
+              Finance Management System
+            </p>
+          </div>
 
           <hr />
 
@@ -362,7 +378,6 @@ export default function PaymentHistoryPage() {
     <main className="min-h-screen bg-slate-50 p-4 md:p-8">
       <div className="mx-auto max-w-7xl space-y-6">
 
-        {/* Company Branding and Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="mb-2 text-sm font-bold tracking-wider text-blue-800">
@@ -396,7 +411,6 @@ export default function PaymentHistoryPage() {
           </button>
         </div>
 
-        {/* Summary */}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl border bg-white p-5 shadow-sm">
             <div className="flex items-center gap-2 text-sm text-slate-500">
@@ -421,7 +435,6 @@ export default function PaymentHistoryPage() {
           </div>
         </div>
 
-        {/* Search and Filters */}
         <div className="flex flex-col gap-3 rounded-xl border bg-white p-4 shadow-sm md:flex-row">
           <div className="relative flex-1">
             <Search
@@ -449,14 +462,12 @@ export default function PaymentHistoryPage() {
           </select>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             {error}
           </div>
         )}
 
-        {/* Payment Records */}
         <div className="overflow-hidden rounded-xl border bg-white shadow-sm">
           <div className="border-b p-4">
             <h2 className="font-semibold text-slate-900">
@@ -555,11 +566,10 @@ export default function PaymentHistoryPage() {
                               </td>
 
                               <td className="px-3 py-2">
-                                {new Date(
-                                  item.due_date
-                                ).toLocaleDateString("en-IN", {
-                                  timeZone: "Asia/Kolkata",
-                                })}
+                                {new Date(item.due_date).toLocaleDateString(
+                                  "en-IN",
+                                  { timeZone: "Asia/Kolkata" }
+                                )}
                               </td>
 
                               <td className="px-3 py-2 font-medium">

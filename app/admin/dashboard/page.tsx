@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import LogoutButton from "@/components/LogoutButton";
 import Link from "next/link";
+import Image from "next/image";
 
 import {
   Users,
@@ -18,6 +19,7 @@ import {
   ArrowUpRight,
   CreditCard,
   FileText,
+  FileSpreadsheet,
 } from "lucide-react";
 
 function formatAmount(value: string | number) {
@@ -237,21 +239,46 @@ async function AdminDashboardContent() {
       href: "/admin/payments/history",
       icon: Receipt,
     },
+    {
+      title: "Fine Management",
+      description: "Assign fines and track collections and outstanding amounts",
+      href: "/admin/charges?type=FINE",
+      icon: AlertTriangle,
+    },
+    {
+      title: "Paper Charge Management",
+      description: "Manage paper charges and track payments",
+      href: "/admin/charges?type=PAPER_CHARGE",
+      icon: FileSpreadsheet,
+    },
   ];
 
   return (
     <main className="min-h-screen bg-slate-100">
 
       {/* Company Header */}
-      <header className="flex flex-wrap items-center justify-between gap-4 bg-white px-5 py-5 shadow-sm md:px-8">
-        <div>
-          <h1 className="text-xl font-extrabold tracking-wide text-slate-900 sm:text-2xl">
-            SRI SIDHI VINAYAKA FINANCE
-          </h1>
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-amber-100 bg-white px-5 py-4 shadow-sm md:px-8">
+        <div className="flex items-center gap-4">
+          <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-amber-200 bg-white p-1 shadow-sm">
+            <Image
+              src="/logo-v2.png"
+              alt="Sri Sidhi Vinayaka Finance Logo"
+              width={64}
+              height={64}
+              priority
+              className="h-full w-full object-contain"
+            />
+          </div>
 
-          <p className="mt-1 text-sm text-slate-500">
-            Finance Management System | Admin Dashboard
-          </p>
+          <div>
+            <h1 className="text-lg font-extrabold tracking-wide text-slate-900 sm:text-2xl">
+              SRI SIDHI VINAYAKA FINANCE
+            </h1>
+
+            <p className="mt-1 text-sm text-slate-500">
+              Finance Management System | Admin Dashboard
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-4">

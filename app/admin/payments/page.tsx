@@ -49,6 +49,12 @@ type PaymentData = {
   message?: string;
 };
 
+type PaymentResponse = {
+  success: boolean;
+  receipt_number?: string;
+  message?: string;
+};
+
 const money = (amount: number | string) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -67,22 +73,31 @@ const dateFormat = (date: string) =>
 export default function PaymentCollectionPage() {
   const [loans, setLoans] = useState<Loan[]>([]);
   const [installments, setInstallments] = useState<Installment[]>([]);
+
   const [selectedLoanId, setSelectedLoanId] = useState("");
-  const [selectedInstallments, setSelectedInstallments] =
-    useState<string[]>([]);
+  const [selectedInstallments, setSelectedInstallments] = useState<string[]>(
+    []
+  );
+
   const [paymentMethod, setPaymentMethod] = useState<
     "CASH" | "UPI" | "BANK_TRANSFER"
   >("CASH");
+
   const [notes, setNotes] = useState("");
   const [search, setSearch] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  async function loadData() {
+  async function loadData(showLoader = true) {
     try {
-      setLoading(true);
+      if (showLoader) {
+        setLoading(true);
+      }
+
       setError("");
 
       const response = await fetch("/api/payments", {
@@ -95,29 +110,30 @@ export default function PaymentCollectionPage() {
         throw new Error(data.message || "Unable to load payment data.");
       }
 
-      setLoans(data.loans);
-      setInstallments(data.installments);
+      setLoans(data.loans || []);
+      setInstallments(data.installments || []);
 
       if (
         selectedLoanId &&
         !data.loans.some((loan) => loan.id === selectedLoanId)
       ) {
         setSelectedLoanId("");
+        setSelectedInstallments([]);
       }
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong."
+        err instanceof Error ? err.message : "Something went wrong."
       );
     } finally {
-      setLoading(false);
+      if (showLoader) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
     loadData();
-    // Load initial payment data.
+    // Initial data load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -159,6 +175,9 @@ export default function PaymentCollectionPage() {
         ? current.filter((item) => item !== id)
         : [...current, id]
     );
+
+    setMessage("");
+    setError("");
   }
 
   function selectAllInstallments() {
@@ -169,13 +188,88 @@ export default function PaymentCollectionPage() {
         loanInstallments.map((item) => item.id)
       );
     }
+
+    setMessage("");
+    setError("");
   }
 
-  // Payment submission is intentionally disabled during setup.
-  function handlePayment() {
-    setError(
-      "Payment recording is temporarily disabled. We will enable it after test-mode verification."
+  async function handlePayment() {
+    if (!selectedLoan) {
+      setError("Please select a borrower.");
+      return;
+    }
+
+    if (selectedInstallments.length === 0) {
+      setError("Please select at least one instalment.");
+      return;
+    }
+
+    if (totalSelected <= 0) {
+      setError("The selected instalments have no remaining amount.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Confirm payment of ${money(totalSelected)} for ${selectedLoan.borrower_name}?`
     );
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setError("");
+      setMessage("");
+
+      const allocations = loanInstallments
+        .filter((item) => selectedInstallments.includes(item.id))
+        .map((item) => ({
+          installment_id: item.id,
+          amount: Number(item.remaining_amount),
+        }));
+
+      const response = await fetch("/api/payments", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          borrower_id: selectedLoan.borrower_id,
+          loan_id: selectedLoan.id,
+          payment_method: paymentMethod,
+          notes: notes.trim(),
+          allocations,
+        }),
+      });
+
+      const data: PaymentResponse = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to record payment."
+        );
+      }
+
+      setMessage(
+        `Payment recorded successfully! Receipt: ${
+          data.receipt_number || "Generated"
+        }`
+      );
+
+      setSelectedInstallments([]);
+      setNotes("");
+
+      await loadData(false);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while recording payment."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   if (loading) {
@@ -183,7 +277,9 @@ export default function PaymentCollectionPage() {
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <RefreshCw className="mx-auto mb-3 h-8 w-8 animate-spin text-blue-600" />
-          <p className="text-gray-600">Loading payment collection...</p>
+          <p className="text-gray-600">
+            Loading payment collection...
+          </p>
         </div>
       </div>
     );
@@ -200,10 +296,12 @@ export default function PaymentCollectionPage() {
               <div className="rounded-xl bg-blue-100 p-3">
                 <Wallet className="h-7 w-7 text-blue-700" />
               </div>
+
               <div>
                 <h1 className="text-2xl font-bold text-gray-900 md:text-3xl">
                   Payment Collection
                 </h1>
+
                 <p className="mt-1 text-sm text-gray-500">
                   Collect and manage borrower instalments
                 </p>
@@ -212,8 +310,9 @@ export default function PaymentCollectionPage() {
           </div>
 
           <button
-            onClick={loadData}
-            className="flex items-center justify-center gap-2 rounded-lg border bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50"
+            onClick={() => loadData()}
+            disabled={loading || submitting}
+            className="flex items-center justify-center gap-2 rounded-lg border bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-50"
           >
             <RefreshCw className="h-4 w-4" />
             Refresh
@@ -223,7 +322,10 @@ export default function PaymentCollectionPage() {
         {/* Summary */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-xl border bg-white p-5 shadow-sm">
-            <p className="text-sm text-gray-500">Active Loans</p>
+            <p className="text-sm text-gray-500">
+              Active Loans
+            </p>
+
             <p className="mt-2 text-2xl font-bold text-gray-900">
               {loans.length}
             </p>
@@ -233,6 +335,7 @@ export default function PaymentCollectionPage() {
             <p className="text-sm text-gray-500">
               Outstanding Instalments
             </p>
+
             <p className="mt-2 text-2xl font-bold text-gray-900">
               {installments.length}
             </p>
@@ -242,6 +345,7 @@ export default function PaymentCollectionPage() {
             <p className="text-sm text-gray-500">
               Total Outstanding
             </p>
+
             <p className="mt-2 text-2xl font-bold text-blue-700">
               {money(
                 loans.reduce(
@@ -279,6 +383,7 @@ export default function PaymentCollectionPage() {
 
             <div className="relative mt-4">
               <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -297,15 +402,17 @@ export default function PaymentCollectionPage() {
                   <button
                     key={loan.id}
                     onClick={() => chooseLoan(loan.id)}
+                    disabled={submitting}
                     className={`w-full rounded-lg border p-4 text-left transition ${
                       selectedLoanId === loan.id
                         ? "border-blue-500 bg-blue-50 ring-2 ring-blue-100"
                         : "border-gray-200 hover:border-blue-300 hover:bg-gray-50"
-                    }`}
+                    } disabled:cursor-not-allowed disabled:opacity-60`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <User className="h-5 w-5 text-gray-500" />
+
                         <span className="font-semibold text-gray-900">
                           {loan.borrower_name}
                         </span>
@@ -325,6 +432,7 @@ export default function PaymentCollectionPage() {
                       <span className="text-gray-500">
                         Outstanding
                       </span>
+
                       <span className="font-bold text-blue-700">
                         {money(loan.outstanding_amount)}
                       </span>
@@ -346,6 +454,7 @@ export default function PaymentCollectionPage() {
                 <h2 className="text-lg font-semibold text-gray-900">
                   Select Instalments
                 </h2>
+
                 <p className="mt-1 text-sm text-gray-500">
                   Select one or more full instalments
                 </p>
@@ -354,7 +463,8 @@ export default function PaymentCollectionPage() {
               {selectedLoan && loanInstallments.length > 0 && (
                 <button
                   onClick={selectAllInstallments}
-                  className="text-sm font-semibold text-blue-600 hover:text-blue-800"
+                  disabled={submitting}
+                  className="text-sm font-semibold text-blue-600 hover:text-blue-800 disabled:opacity-50"
                 >
                   {selectedInstallments.length ===
                   loanInstallments.length
@@ -367,6 +477,7 @@ export default function PaymentCollectionPage() {
             {!selectedLoan ? (
               <div className="mt-8 rounded-lg border-2 border-dashed border-gray-200 p-10 text-center">
                 <Wallet className="mx-auto h-10 w-10 text-gray-300" />
+
                 <p className="mt-3 font-medium text-gray-600">
                   Select a borrower to view instalments
                 </p>
@@ -395,10 +506,18 @@ export default function PaymentCollectionPage() {
                           <tr
                             key={item.id}
                             onClick={() =>
+                              !submitting &&
+                              Number(item.remaining_amount) > 0 &&
                               toggleInstallment(item.id)
                             }
-                            className={`cursor-pointer ${
-                              selected ? "bg-blue-50" : "hover:bg-gray-50"
+                            className={`${
+                              Number(item.remaining_amount) > 0
+                                ? "cursor-pointer"
+                                : "cursor-not-allowed opacity-50"
+                            } ${
+                              selected
+                                ? "bg-blue-50"
+                                : "hover:bg-gray-50"
                             }`}
                           >
                             <td className="px-3 py-4">
@@ -452,6 +571,7 @@ export default function PaymentCollectionPage() {
                     <span className="text-sm font-medium text-blue-800">
                       Selected Instalments
                     </span>
+
                     <span className="font-bold text-blue-900">
                       {selectedInstallments.length}
                     </span>
@@ -461,6 +581,7 @@ export default function PaymentCollectionPage() {
                     <span className="font-semibold text-blue-900">
                       Total Payment
                     </span>
+
                     <span className="text-2xl font-bold text-blue-800">
                       {money(totalSelected)}
                     </span>
@@ -485,6 +606,7 @@ export default function PaymentCollectionPage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <button
                 onClick={() => setPaymentMethod("CASH")}
+                disabled={submitting}
                 className={`flex items-center justify-center gap-2 rounded-lg border p-4 font-medium ${
                   paymentMethod === "CASH"
                     ? "border-blue-500 bg-blue-50 text-blue-700"
@@ -497,6 +619,7 @@ export default function PaymentCollectionPage() {
 
               <button
                 onClick={() => setPaymentMethod("UPI")}
+                disabled={submitting}
                 className={`flex items-center justify-center gap-2 rounded-lg border p-4 font-medium ${
                   paymentMethod === "UPI"
                     ? "border-blue-500 bg-blue-50 text-blue-700"
@@ -509,6 +632,7 @@ export default function PaymentCollectionPage() {
 
               <button
                 onClick={() => setPaymentMethod("BANK_TRANSFER")}
+                disabled={submitting}
                 className={`flex items-center justify-center gap-2 rounded-lg border p-4 font-medium ${
                   paymentMethod === "BANK_TRANSFER"
                     ? "border-blue-500 bg-blue-50 text-blue-700"
@@ -531,8 +655,9 @@ export default function PaymentCollectionPage() {
               onChange={(e) => setNotes(e.target.value)}
               maxLength={500}
               rows={3}
+              disabled={submitting}
               placeholder="Enter additional payment information..."
-              className="w-full rounded-lg border p-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className="w-full rounded-lg border p-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100"
             />
           </div>
 
@@ -542,6 +667,7 @@ export default function PaymentCollectionPage() {
               <p className="text-sm text-gray-500">
                 Total to collect
               </p>
+
               <p className="text-2xl font-bold text-gray-900">
                 {money(totalSelected)}
               </p>
@@ -552,17 +678,27 @@ export default function PaymentCollectionPage() {
               disabled={
                 !selectedLoan ||
                 selectedInstallments.length === 0 ||
+                totalSelected <= 0 ||
                 submitting
               }
-              className="flex items-center justify-center gap-2 rounded-lg bg-gray-400 px-7 py-3 font-semibold text-white shadow-sm disabled:cursor-not-allowed"
+              className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-7 py-3 font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-400"
             >
-              <Wallet className="h-5 w-5" />
-              Payment Recording Disabled
+              {submitting ? (
+                <>
+                  <RefreshCw className="h-5 w-5 animate-spin" />
+                  Recording Payment...
+                </>
+              ) : (
+                <>
+                  <Wallet className="h-5 w-5" />
+                  Record Payment
+                </>
+              )}
             </button>
           </div>
 
           <p className="mt-3 text-xs text-gray-500">
-            Payment submission is disabled while we prepare safe test mode.
+            Verify the borrower, selected instalments and total before recording.
           </p>
         </div>
 

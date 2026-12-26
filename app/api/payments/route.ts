@@ -7,36 +7,6 @@ import { randomUUID } from "crypto";
 import { Pool } from "@neondatabase/serverless";
 
 // ==========================================
-// TYPES
-// ==========================================
-
-interface InstallmentRow {
-  id: string;
-  loan_id: string;
-  amount_due: string | number;
-  amount_paid: string | number;
-  remaining_amount: string | number;
-}
-
-interface LoanRow {
-  id: string;
-  borrower_id: string;
-  status: string;
-}
-
-interface PaymentRow {
-  id: string;
-  borrower_id: string;
-  loan_id: string;
-  collected_by: string;
-  amount: string | number;
-  payment_method: string;
-  receipt_number: string;
-  payment_date: string;
-  notes: string;
-}
-
-// ==========================================
 // PAYMENT VALIDATION
 // ==========================================
 
@@ -59,6 +29,15 @@ const paymentSchema = z.object({
     })
   ).min(1),
 });
+
+// Database row type
+type InstallmentRow = {
+  id: string;
+  loan_id: string;
+  amount_due: string | number;
+  amount_paid: string | number;
+  remaining_amount: string | number;
+};
 
 // ==========================================
 // GET: FETCH ACTIVE LOANS AND INSTALMENTS
@@ -156,11 +135,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   let pool: Pool | null = null;
-
-  // Neon Pool.connect has overloaded TypeScript signatures.
-  // This variable holds the connected PoolClient.
   let client: any = null;
-
   let transactionStarted = false;
 
   try {
@@ -218,21 +193,15 @@ export async function POST(request: NextRequest) {
     } = parsed.data;
 
     // 3. Convert amounts into paise.
-    const normalizedAllocations: Array<{
-      installment_id: string;
-      amount_paise: number;
-      amount: string;
-    }> = allocations.map(
-      (item: typeof allocations[number]) => {
-        const amountPaise = Math.round(item.amount * 100);
+    const normalizedAllocations = allocations.map((item) => {
+      const amountPaise = Math.round(item.amount * 100);
 
-        return {
-          installment_id: item.installment_id,
-          amount_paise: amountPaise,
-          amount: (amountPaise / 100).toFixed(2),
-        };
-      }
-    );
+      return {
+        installment_id: item.installment_id,
+        amount_paise: amountPaise,
+        amount: (amountPaise / 100).toFixed(2),
+      };
+    });
 
     // Reject amounts with more than two decimal places.
     if (
@@ -291,7 +260,7 @@ export async function POST(request: NextRequest) {
 
     const totalAmount = (totalPaise / 100).toFixed(2);
 
-    // 4. Create database connection.
+    // 4. Create a database connection.
     pool = new Pool({
       connectionString: process.env.DATABASE_URL,
       max: 1,
@@ -303,7 +272,7 @@ export async function POST(request: NextRequest) {
     await client.query("BEGIN");
     transactionStarted = true;
 
-    // 6. Lock loan row.
+    // 6. Lock the loan row.
     const loanResult = await client.query(
       `
         SELECT id, borrower_id, status
@@ -314,13 +283,11 @@ export async function POST(request: NextRequest) {
       [loan_id]
     );
 
-    const loanRows = loanResult.rows as LoanRow[];
-
-    if (loanRows.length === 0) {
+    if (loanResult.rows.length === 0) {
       throw new Error("LOAN_NOT_FOUND");
     }
 
-    const loan = loanRows[0];
+    const loan = loanResult.rows[0];
 
     if (
       loan.borrower_id !== borrower_id ||
@@ -329,7 +296,7 @@ export async function POST(request: NextRequest) {
       throw new Error("INVALID_LOAN");
     }
 
-    // 7. Lock selected instalments.
+    // 7. Lock all selected instalments.
     const installmentResult = await client.query(
       `
         SELECT
@@ -347,20 +314,21 @@ export async function POST(request: NextRequest) {
       [installmentIds, loan_id]
     );
 
-    const installmentRows =
-      installmentResult.rows as InstallmentRow[];
-
+    // Every selected instalment must exist.
     if (
-      installmentRows.length !== normalizedAllocations.length
+      installmentResult.rows.length !==
+      normalizedAllocations.length
     ) {
       throw new Error("INVALID_INSTALLMENTS");
     }
 
-    // 8. Verify every instalment and its full remaining amount.
+    // 8. Verify every instalment is outstanding
+    // and selected amount equals its full balance.
     const installmentMap = new Map<string, InstallmentRow>(
-      installmentRows.map(
-        (item: InstallmentRow) => [item.id, item]
-      )
+      installmentResult.rows.map((item: InstallmentRow) => [
+        item.id,
+        item,
+      ] as const)
     );
 
     for (const allocation of normalizedAllocations) {
@@ -434,16 +402,9 @@ export async function POST(request: NextRequest) {
       ]
     );
 
-    const paymentRows =
-      paymentResult.rows as PaymentRow[];
+    const payment = paymentResult.rows[0];
 
-    const payment = paymentRows[0];
-
-    if (!payment) {
-      throw new Error("PAYMENT_INSERT_FAILED");
-    }
-
-    // 11. Insert allocations and update instalments.
+    // 11. Insert allocation records and update instalments.
     for (const allocation of normalizedAllocations) {
       await client.query(
         `
@@ -483,7 +444,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 12. Check outstanding instalments.
+    // 12. Check whether any instalment remains outstanding.
     const outstandingResult = await client.query(
       `
         SELECT COUNT(*)::int AS remaining_count
@@ -494,9 +455,8 @@ export async function POST(request: NextRequest) {
       [loan_id]
     );
 
-    const remainingCount: number = Number(
-      outstandingResult.rows[0].remaining_count
-    );
+    const remainingCount =
+      outstandingResult.rows[0].remaining_count;
 
     // 13. Complete loan if everything is paid.
     if (remainingCount === 0) {

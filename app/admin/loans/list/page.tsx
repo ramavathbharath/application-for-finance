@@ -11,6 +11,7 @@ import {
   Users,
   Wallet,
   FileText,
+  Pencil,
 } from "lucide-react";
 
 type Loan = {
@@ -88,11 +89,15 @@ export default function LoanListPage() {
       try {
         data = JSON.parse(text);
       } catch {
-        throw new Error("Invalid server response. Check the terminal.");
+        throw new Error(
+          "Invalid server response. Check the terminal."
+        );
       }
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to fetch loans.");
+        throw new Error(
+          data.message || "Unable to fetch loans."
+        );
       }
 
       setLoans(data.loans || []);
@@ -134,7 +139,6 @@ export default function LoanListPage() {
 
         {/* HEADER */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-
           <div>
             <div className="mb-2 flex items-center gap-2 text-sm text-slate-500">
               <Link
@@ -222,14 +226,11 @@ export default function LoanListPage() {
               {formatCurrency(totalOutstanding)}
             </p>
           </div>
-
         </div>
 
         {/* SEARCH AND FILTER */}
         <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-
           <div className="grid gap-4 md:grid-cols-3">
-
             <div className="relative md:col-span-2">
               <Search
                 size={19}
@@ -255,7 +256,6 @@ export default function LoanListPage() {
               <option value="COMPLETED">Completed</option>
               <option value="CANCELLED">Cancelled</option>
             </select>
-
           </div>
         </div>
 
@@ -268,7 +268,6 @@ export default function LoanListPage() {
 
         {/* LOAN TABLE */}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-
           <div className="flex items-center justify-between border-b border-slate-200 p-5">
             <h2 className="text-lg font-semibold text-slate-900">
               Registered Loans
@@ -300,8 +299,7 @@ export default function LoanListPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1250px] text-left text-sm">
-
+              <table className="w-full min-w-[1350px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-5 py-4">Borrower</th>
@@ -314,17 +312,16 @@ export default function LoanListPage() {
                     <th className="px-5 py-4">Outstanding</th>
                     <th className="px-5 py-4">Start Date</th>
                     <th className="px-5 py-4">Status</th>
+                    <th className="px-5 py-4">Actions</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
-
                   {loans.map((loan) => (
                     <tr
                       key={loan.id}
                       className="hover:bg-slate-50"
                     >
-
                       <td className="px-5 py-4">
                         <p className="font-semibold text-slate-900">
                           {loan.borrower_name}
@@ -335,15 +332,15 @@ export default function LoanListPage() {
                         </p>
                       </td>
 
-                      <td className="px-5 py-4 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-5 py-4">
                         {formatCurrency(loan.principal_amount)}
                       </td>
 
-                      <td className="px-5 py-4 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-5 py-4">
                         {formatCurrency(loan.interest_amount)}
                       </td>
 
-                      <td className="px-5 py-4 font-semibold whitespace-nowrap">
+                      <td className="whitespace-nowrap px-5 py-4 font-semibold">
                         {formatCurrency(loan.total_amount)}
                       </td>
 
@@ -355,15 +352,15 @@ export default function LoanListPage() {
                         {loan.installment_count}
                       </td>
 
-                      <td className="px-5 py-4 whitespace-nowrap text-green-700">
+                      <td className="whitespace-nowrap px-5 py-4 text-green-700">
                         {formatCurrency(loan.amount_paid)}
                       </td>
 
-                      <td className="px-5 py-4 whitespace-nowrap font-semibold text-orange-700">
+                      <td className="whitespace-nowrap px-5 py-4 font-semibold text-orange-700">
                         {formatCurrency(loan.outstanding_amount)}
                       </td>
 
-                      <td className="px-5 py-4 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-5 py-4">
                         {formatDate(loan.start_date)}
                       </td>
 
@@ -381,16 +378,31 @@ export default function LoanListPage() {
                         </span>
                       </td>
 
+                      {/* EDIT ACTION */}
+                      <td className="px-5 py-4">
+                        {loan.status === "ACTIVE" ? (
+                          <Link
+                            href={`/admin/loans/edit/${loan.id}`}
+                            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+                          >
+                            <Pencil size={15} />
+                            Edit
+                          </Link>
+                        ) : (
+                          <span className="text-sm text-slate-400">
+                            —
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
-
                 </tbody>
               </table>
             </div>
           )}
-
         </div>
 
+        {/* FOOTER */}
         <div className="mt-6">
           <Link
             href="/admin/dashboard"
@@ -400,7 +412,6 @@ export default function LoanListPage() {
             Back to Dashboard
           </Link>
         </div>
-
       </div>
     </main>
   );
